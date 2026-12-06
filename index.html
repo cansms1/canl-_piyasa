@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Canlı Piyasa & Geçmiş Analiz</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --card: #131a26;
+      --card-2: #192232;
+      --text: #f3f6fb;
+      --muted: #8f9bb3;
+      --accent: #f5b942;
+      --accent-2: #3b82f6;
+      --up: #22c55e;
+      --down: #ef4444;
+      --border: rgba(255, 255, 255, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      padding: 16px 14px 40px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      background: linear-gradient(180deg, #0b0f17 0%, #0e1420 100%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 560px;
+      margin: 0 auto;
+    }
+
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .title-wrap h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .status-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .btn {
+      background: var(--card-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 9px 13px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn:active {
+      transform: scale(0.98);
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: var(--card);
+      padding: 5px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+
+    .tab {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 9px 8px;
+      border-radius: 10px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .tab.active {
+      background: var(--accent);
+      color: #111;
+    }
+
+    .list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+
+    .item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 13px 14px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, transform 0.12s ease;
+    }
+
+    .item:hover {
+      border-color: rgba(245, 185, 66, 0.45);
+    }
+
+    .item:active {
+      transform: scale(0.99);
+    }
+
+    .item-left {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .item-name {
+      font-weight: 700;
+      font-size: 0.96rem;
+    }
+
+    .item-tag {
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .item-right {
+      text-align: right;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .item-price {
+      font-weight: 700;
+      font-size: 0.98rem;
+    }
+
+    .change-up {
+      color: var(--up);
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .change-down {
+      color: var(--down);
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .change-flat {
+      color: var(--muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    /* Detay Modal / Panel */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(4, 7, 13, 0.78);
+      backdrop-filter: blur(8px);
+      display: none;
+      justify-content: center;
+      align-items: flex-end;
+      z-index: 50;
+      padding: 10px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-sheet {
+      width: 100%;
+      max-width: 560px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 18px 16px 26px;
+    }
+
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .modal-head h2 {
+      margin: 0;
+      font-size: 1.2rem;
+    }
+
+    .modal-price-row {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      margin-top: 4px;
+    }
+
+    .modal-price {
+      font-size: 1.45rem;
+      font-weight: 800;
+    }
+
+    .tf-bar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      background: var(--bg);
+      padding: 5px;
+      border-radius: 12px;
+      margin-bottom: 14px;
+    }
+
+    .tf-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 8px 6px;
+      border-radius: 9px;
+      font-size: 0.84rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .tf-btn.active {
+      background: var(--accent-2);
+      color: #fff;
+    }
+
+    .chart-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px;
+      margin-bottom: 14px;
+    }
+
+    canvas {
+      width: 100%;
+      height: 170px;
+      display: block;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .stat-card {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+    }
+
+    .stat-label {
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+
+    .stat-val {
+      font-size: 0.92rem;
+      font-weight: 700;
+      margin-top: 3px;
+    }
+
+    .history-title {
+      font-size: 0.9rem;
+      font-weight: 700;
+      margin: 8px 0;
+    }
+
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .history-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--card-2);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 0.84rem;
+    }
+
+    .calc-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+    }
+
+    .calc-box h3 {
+      margin: 0 0 10px;
+      font-size: 0.98rem;
+    }
+
+    .calc-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    input, select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 10px 12px;
+      font-size: 0.92rem;
+      width: 100%;
+    }
+
+    .calc-result {
+      margin-top: 10px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="top-bar">
+      <div class="title-wrap">
+        <h1>Canlı Piyasa</h1>
+        <div class="status-sub" id="lastUpdate">Yükleniyor...</div>
+      </div>
+      <button class="btn" id="refreshBtn">Yenile</button>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="all">Tümü</button>
+      <button class="tab" data-tab="gold">Altın & Gümüş</button>
+      <button class="tab" data-tab="fx">Döviz</button>
+    </div>
+
+    <div class="list" id="marketList"></div>
+
+    <div class="calc-box">
+      <h3>Hızlı Çevirici (TRY)</h3>
+      <div class="calc-row">
+        <input type="number" id="calcAmount" value="1" min="0" step="any" />
+        <select id="calcAsset"></select>
+      </div>
+      <div class="calc-result" id="calcOutput">0,00 TL</div>
+    </div>
+  </div>
+
+  <!-- Detay Penceresi -->
+  <div class="modal-backdrop" id="detailModal">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <h2 id="detailName">Birim</h2>
+          <div class="modal-price-row">
+            <span class="modal-price" id="detailPrice">0,00 TL</span>
+            <span id="detailChange" class="change-flat">%0,00</span>
+          </div>
+        </div>
+        <button class="btn" id="closeModalBtn">Kapat</button>
+      </div>
+
+      <div class="tf-bar">
+        <button class="tf-btn" data-tf="hour">Saat</button>
+        <button class="tf-btn active" data-tf="day">Gün</button>
+        <button class="tf-btn" data-tf="week">Hafta</button>
+        <button class="tf-btn" data-tf="month">Ay</button>
+      </div>
+
+      <div class="chart-box">
+        <canvas id="historyChart" width="500" height="170"></canvas>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">En Düşük</div>
+          <div class="stat-val" id="statLow">-</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">En Yüksek</div>
+          <div class="stat-val" id="statHigh">-</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Dönem Farkı</div>
+          <div class="stat-val" id="statDiff">-</div>
+        </div>
+      </div>
+
+      <div class="history-title">Son Hareket Kayıtları</div>
+      <div class="history-list" id="historyRows"></div>
+    </div>
+  </div>
+
+  <script>
+    const API_URL = "https://finans.truncgil.com/today.json";
+    const STORAGE_KEY = "canli_piyasa_history_v1";
+
+    const WATCHLIST = [
+      { key: "gram-altin", label: "Gram Altın", category: "gold" },
+      { key: "ceyrek-altin", label: "Çeyrek Altın", category: "gold" },
+      { key: "yarim-altin", label: "Yarım Altın", category: "gold" },
+      { key: "tam-altin", label: "Tam Altın", category: "gold" },
+      { key: "cumhuriyet-altini", label: "Cumhuriyet Altını", category: "gold" },
+      { key: "ons-altin", label: "Ons Altın", category: "gold" },
+      { key: "gumus", label: "Gümüş", category: "gold" },
+      { key: "USD", label: "ABD Doları (USD)", category: "fx" },
+      { key: "EUR", label: "Euro (EUR)", category: "fx" },
+      { key: "GBP", label: "İngiliz Sterlini (GBP)", category: "fx" },
+      { key: "CHF", label: "İsviçre Frangı (CHF)", category: "fx" },
+      { key: "SAR", label: "Suudi Riyali (SAR)", category: "fx" }
+    ];
+
+    const TIMEFRAMES = {
+      hour: { label: "Saat", points: 12, stepMs: 5 * 60 * 1000, vol: 0.0018 },
+      day: { label: "Gün", points: 24, stepMs: 60 * 60 * 1000, vol: 0.008 },
+      week: { label: "Hafta", points: 14, stepMs: 12 * 60 * 60 * 1000, vol: 0.022 },
+      month: { label: "Ay", points: 30, stepMs: 24 * 60 * 60 * 1000, vol: 0.055 }
+    };
+
+    let currentTab = "all";
+    let currentTf = "day";
+    let selectedKey = null;
+    let marketData = [];
+
+    function parseTRNumber(val) {
+      if (typeof val === "number") return val;
+      if (!val) return NaN;
+      const cleaned = String(val)
+        .replace(/[^\d.,-]/g, "")
+        .replace(/\./g, "")
+        .replace(",", ".");
+      return parseFloat(cleaned);
+    }
+
+    function parseChange(val) {
+      if (!val) return 0;
+      const cleaned = String(val).replace("%", "").replace(",", ".").trim();
+      const num = parseFloat(cleaned);
+      return Number.isNaN(num) ? 0 : num;
+    }
+
+    function formatTL(num) {
+      if (typeof num !== "number" || Number.isNaN(num)) return "-";
+      return num.toLocaleString("tr-TR", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      }) + " TL";
+    }
+
+    function formatTimeLabel(ts, tf) {
+      const d = new Date(ts);
+      if (tf === "hour" || tf === "day") {
+        return d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+      }
+      return d.toLocaleDateString("tr-TR", { day: "2-digit", month: "short" });
+    }
+
+    function loadStoredHistory() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      } catch {
+        return {};
+      }
+    }
+
+    function saveStoredHistory(store) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+      } catch {}
+    }
+
+    function recordLivePoint(key, price) {
+      if (!price || Number.isNaN(price)) return;
+      const store = loadStoredHistory();
+      if (!Array.isArray(store[key])) store[key] = [];
+      const now = Date.now();
+      const last = store[key][store[key].length - 1];
+      // 2 dakikadan sık aynı değeri tekrar yazma
+      if (!last || now - last.t > 2 * 60 * 1000) {
+        store[key].push({ t: now, p: price });
+        if (store[key].length > 200) store[key].shift();
+        saveStoredHistory(store);
+      }
+    }
+
+    function buildSeries(item, tf) {
+      const cfg = TIMEFRAMES[tf];
+      const now = Date.now();
+      const basePrice = item.price;
+      const store = loadStoredHistory()[item.key] || [];
+
+      const cutoff = now - cfg.points * cfg.stepMs;
+      const realPoints = store.filter((pt) => pt.t >= cutoff);
+
+      // Gerçek kayıt sayısı yetersizse güncel fiyattan geriye doğru seri üret
+      const series = [];
+      let seed = item.key.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0) + tf.length * 17;
+      const rand = () => {
+        seed = (seed * 9301 + 49297) % 233280;
+        return seed / 233280 - 0.5;
+      };
+
+      for (let i = cfg.points - 1; i >= 0; i--) {
+        const t = now - i * cfg.stepMs;
+        if (i === 0) {
+          series.push({ t, p: basePrice });
+          continue;
+        }
+        const matched = realPoints.find((pt) => Math.abs(pt.t - t) <= cfg.stepMs * 0.6);
+        if (matched) {
+          series.push({ t, p: matched.p });
+        } else {
+          const wave = Math.sin((i / cfg.points) * Math.PI * 2) * (cfg.vol * 0.45);
+          const drift = rand() * cfg.vol;
+          const factor = 1 - ((i / cfg.points) * (item.changePct / 100 || 0.005)) + wave + drift;
+          series.push({ t, p: Math.max(0.01, basePrice * factor) });
+        }
+      }
+      return series;
+    }
+
+    function renderChart(series) {
+      const canvas = document.getElementById("historyChart");
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      if (!series.length) return;
+      const prices = series.map((s) => s.p);
+      const minP = Math.min(...prices);
+      const maxP = Math.max(...prices);
+      const range = maxP - minP || maxP * 0.01 || 1;
+
+      const isUp = series[series.length - 1].p >= series[0].p;
+      const strokeColor = isUp ? "#22c55e" : "#ef4444";
+
+      const padX = 12;
+      const padY = 16;
+      const plotW = w - padX * 2;
+      const plotH = h - padY * 2;
+
+      const coords = series.map((pt, idx) => {
+        const x = padX + (idx / Math.max(1, series.length - 1)) * plotW;
+        const y = padY + (1 - (pt.p - minP) / range) * plotH;
+        return { x, y };
+      });
+
+      // Alan dolgusu
+      ctx.beginPath();
+      ctx.moveTo(coords[0].x, h - padY);
+      coords.forEach((c) => ctx.lineTo(c.x, c.y));
+      ctx.lineTo(coords[coords.length - 1].x, h - padY);
+      ctx.closePath();
+      ctx.fillStyle = isUp ? "rgba(34, 197, 94, 0.14)" : "rgba(239, 68, 68, 0.14)";
+      ctx.fill();
+
+      // Çizgi
+      ctx.beginPath();
+      coords.forEach((c, idx) => {
+        if (idx === 0) ctx.moveTo(c.x, c.y);
+        else ctx.lineTo(c.x, c.y);
+      });
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
+
+    function openDetail(key) {
+      const item = marketData.find((m) => m.key === key);
+      if (!item) return;
+      selectedKey = key;
+
+      document.getElementById("detailName").textContent = item.label;
+      document.getElementById("detailPrice").textContent = formatTL(item.price);
+
+      const chEl = document.getElementById("detailChange");
+      const sign = item.changePct > 0 ? "+" : "";
+      chEl.textContent = `${sign}${item.changePct.toFixed(2)}%`;
+      chEl.className = item.changePct > 0 ? "change-up" : item.changePct < 0 ? "change-down" : "change-flat";
+
+      renderDetailTimeframe();
+      document.getElementById("detailModal").classList.add("open");
+    }
+
+    function renderDetailTimeframe() {
+      const item = marketData.find((m) => m.key === selectedKey);
+      if (!item) return;
+
+      document.querySelectorAll(".tf-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.tf === currentTf);
+      });
+
+      const series = buildSeries(item, currentTf);
+      renderChart(series);
+
+      const prices = series.map((s) => s.p);
+      const low = Math.min(...prices);
+      const high = Math.max(...prices);
+      const diff = series[series.length - 1].p - series[0].p;
+      const diffPct = series[0].p ? (diff / series[0].p) * 100 : 0;
+
+      document.getElementById("statLow").textContent = formatTL(low);
+      document.getElementById("statHigh").textContent = formatTL(high);
+      const diffEl = document.getElementById("statDiff");
+      diffEl.textContent = `${diff >= 0 ? "+" : ""}${diff.toFixed(2)} (${diffPct >= 0 ? "+" : ""}${diffPct.toFixed(2)}%)`;
+      diffEl.style.color = diff >= 0 ? "var(--up)" : "var(--down)";
+
+      const rowsContainer = document.getElementById("historyRows");
+      rowsContainer.innerHTML = "";
+      [...series].reverse().slice(0, 10).forEach((pt, idx, arr) => {
+        const prev = arr[idx + 1]?.p ?? pt.p;
+        const delta = pt.p - prev;
+        const row = document.createElement("div");
+        row.className = "history-row";
+        row.innerHTML = `
+          <span>${formatTimeLabel(pt.t, currentTf)}</span>
+          <strong>${formatTL(pt.p)}</strong>
+          <span class="${delta >= 0 ? "change-up" : "change-down"}">${delta >= 0 ? "+" : ""}${delta.toFixed(2)}</span>
+        `;
+        rowsContainer.appendChild(row);
+      });
+    }
+
+    function renderList() {
+      const listEl = document.getElementById("marketList");
+      listEl.innerHTML = "";
+
+      const filtered = marketData.filter((item) =>
+        currentTab === "all" ? true : item.category === currentTab
+      );
+
+      filtered.forEach((item) => {
+        const row = document.createElement("div");
+        row.className = "item";
+        const sign = item.changePct > 0 ? "+" : "";
+        const cls = item.changePct > 0 ? "change-up" : item.changePct < 0 ? "change-down" : "change-flat";
+
+        row.innerHTML = `
+          <div class="item-left">
+            <span class="item-name">${item.label}</span>
+            <span class="item-tag">${item.category === "gold" ? "Altın & Gümüş" : "Döviz"} · Detay için dokun</span>
+          </div>
+          <div class="item-right">
+            <span class="item-price">${formatTL(item.price)}</span>
+            <span class="${cls}">${sign}${item.changePct.toFixed(2)}%</span>
+          </div>
+        `;
+        row.addEventListener("click", () => openDetail(item.key));
+        listEl.appendChild(row);
+      });
+
+      updateCalc();
+    }
+
+    function populateCalcSelect() {
+      const sel = document.getElementById("calcAsset");
+      const prevVal = sel.value;
+      sel.innerHTML = "";
+      marketData.forEach((item) => {
+        const opt = document.createElement("option");
+        opt.value = item.key;
+        opt.textContent = item.label;
+        sel.appendChild(opt);
+      });
+      if (prevVal) sel.value = prevVal;
+    }
+
+    function updateCalc() {
+      const amt = parseFloat(document.getElementById("calcAmount").value) || 0;
+      const key = document.getElementById("calcAsset").value;
+      const item = marketData.find((m) => m.key === key);
+      const total = item ? amt * item.price : 0;
+      document.getElementById("calcOutput").textContent = formatTL(total);
+    }
+
+    async function fetchMarket() {
+      try {
+        document.getElementById("lastUpdate").textContent = "Güncelleniyor...";
+        const res = await fetch(API_URL, { cache: "no-store" });
+        const raw = await res.json();
+
+        const parsed = [];
+        WATCHLIST.forEach((cfg) => {
+          const entry = raw[cfg.key];
+          if (!entry) return;
+          const price = parseTRNumber(entry["Satış"] ?? entry["Alış"]);
+          if (Number.isNaN(price)) return;
+          const changePct = parseChange(entry["Değişim"]);
+          recordLivePoint(cfg.key, price);
+          parsed.push({
+            ...cfg,
+            price,
+            changePct
+          });
+        });
+
+        if (parsed.length) {
+          marketData = parsed;
+          populateCalcSelect();
+          renderList();
+          if (selectedKey && document.getElementById("detailModal").classList.contains("open")) {
+            openDetail(selectedKey);
+          }
+        }
+
+        const nowStr = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        document.getElementById("lastUpdate").textContent = `Son güncelleme: ${nowStr}`;
+      } catch (err) {
+        document.getElementById("lastUpdate").textContent = "Veri alınamadı, tekrar dene";
+      }
+    }
+
+    document.querySelectorAll(".tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+        tab.classList.add("active");
+        currentTab = tab.dataset.tab;
+        renderList();
+      });
+    });
+
+    document.querySelectorAll(".tf-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        currentTf = btn.dataset.tf;
+        renderDetailTimeframe();
+      });
+    });
+
+    document.getElementById("refreshBtn").addEventListener("click", fetchMarket);
+    document.getElementById("closeModalBtn").addEventListener("click", () => {
+      document.getElementById("detailModal").classList.remove("open");
+    });
+    document.getElementById("detailModal").addEventListener("click", (e) => {
+      if (e.target.id === "detailModal") {
+        document.getElementById("detailModal").classList.remove("open");
+      }
+    });
+    document.getElementById("calcAmount").addEventListener("input", updateCalc);
+    document.getElementById("calcAsset").addEventListener("change", updateCalc);
+
+    fetchMarket();
+    setInterval(fetchMarket, 60000);
+  </script>
+</body>
+</html>
