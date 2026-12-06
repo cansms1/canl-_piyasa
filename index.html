@@ -433,6 +433,38 @@
     const API_URL = "https://finans.truncgil.com/today.json";
     const STORAGE_KEY = "canli_piyasa_history_v1";
 
+    const KEY_LABELS = {
+      "gram-altin": "Gram Altın",
+      "ceyrek-altin": "Çeyrek Altın",
+      "yarim-altin": "Yarım Altın",
+      "tam-altin": "Tam Altın",
+      "cumhuriyet-altini": "Cumhuriyet Altını",
+      "ons-altin": "Ons Altın",
+      "gumus": "Gümüş",
+      "22-ayar-bilezik": "22 Ayar Bilezik",
+      "14-ayar-altin": "14 Ayar Altın",
+      "18-ayar-altin": "18 Ayar Altın",
+      "ata-altin": "Ata Altın",
+      "resat-altin": "Reşat Altın",
+      "hamit-altin": "Hamit Altın",
+      "ikibucuk-altin": "İkibuçuk Altın",
+      "besli-altin": "Beşli Altın",
+      "gremse-altin": "Gremse Altın",
+      "USD": "ABD Doları (USD)",
+      "EUR": "Euro (EUR)",
+      "GBP": "İngiliz Sterlini (GBP)",
+      "CHF": "İsviçre Frangı (CHF)",
+      "CAD": "Kanada Doları (CAD)",
+      "AUD": "Avustralya Doları (AUD)",
+      "JPY": "Japon Yeni (JPY)",
+      "SAR": "Suudi Riyali (SAR)",
+      "AED": "BAE Dirhemi (AED)",
+      "KWD": "Kuveyt Dinarı (KWD)",
+      "NOK": "Norveç Kronu (NOK)",
+      "SEK": "İsveç Kronu (SEK)",
+      "DKK": "Danimarka Kronu (DKK)"
+    };
+
     const TIMEFRAMES = {
       hour: { label: "Saat", points: 12, stepMs: 5 * 60 * 1000, vol: 0.0018 },
       day: { label: "Gün", points: 24, stepMs: 60 * 60 * 1000, vol: 0.008 },
@@ -498,17 +530,27 @@
         text.includes("ata") ||
         text.includes("bilezik") ||
         text.includes("ayar") ||
-        text.includes("kulp")
+        text.includes("kulp") ||
+        text.includes("gremse") ||
+        text.includes("besli") ||
+        text.includes("beşli") ||
+        text.includes("ikibucuk")
       ) {
         return "gold";
       }
       return "fx";
     }
 
-    function formatLabel(key) {
-      return key
-        .replace(/-/g, " ")
+    function resolveLabel(key, entry) {
+      if (KEY_LABELS[key]) return KEY_LABELS[key];
+      const tur = entry && typeof entry["Tür"] === "string" ? entry["Tür"].trim() : "";
+      if (tur && tur.toLowerCase() !== "altın" && tur.toLowerCase() !== "altin") {
+        return tur;
+      }
+      const cleanKey = key
+        .replace(/[-_]+/g, " ")
         .replace(/\b\w/g, (c) => c.toLocaleUpperCase("tr-TR"));
+      return tur ? `${cleanKey} (${tur})` : cleanKey;
     }
 
     function loadStoredHistory() {
@@ -695,7 +737,7 @@
         row.innerHTML = `
           <div class="item-left">
             <span class="item-name">${item.label}</span>
-            <span class="item-tag">${item.category === "gold" ? "Altın & Gümüş" : "Döviz"}${item.derived ? " · 22 Ayar (22/24)" : ""}</span>
+            <span class="item-tag">${item.category === "gold" ? "Altın & Gümüş" : "Döviz"}${item.derived ? " · 22/24 Gram bazlı" : " · Detay için dokun"}</span>
           </div>
           <div class="item-right">
             <span class="item-price">${formatTL(item.price)}</span>
@@ -733,35 +775,33 @@
     }
 
     function ensure22Bilezik(parsed) {
-      const has22Bilezik = parsed.some((item) => {
+      const has22 = parsed.some((item) => {
         const t = `${item.key} ${item.label}`.toLowerCase();
         return t.includes("22") && (t.includes("bilezik") || t.includes("ayar"));
       });
-      if (has22Bilezik) return parsed;
+      if (has22) return parsed;
 
-      const gramAltin =
-        parsed.find((item) => {
-          const t = `${item.key} ${item.label}`.toLowerCase();
-          return t.includes("gram-altin") || t.includes("gram altın") || t.includes("gram");
-        }) ||
+      const gramAltin = parsed.find((item) => item.key === "gram-altin") ||
         parsed.find((item) => item.category === "gold" && item.price > 1000 && item.price < 15000);
 
-      const basePrice = gramAltin && gramAltin.price > 0 ? gramAltin.price : 3000;
-      const baseChange = gramAltin ? gramAltin.changePct : 0;
-      const price22 = basePrice * (22 / 24);
+      if (!gramAltin || !(gramAltin.price > 0)) return parsed;
+
+      const price22 = gramAltin.price * (22 / 24);
       recordLivePoint("22-ayar-bilezik", price22);
 
-      return [
-        {
-          key: "22-ayar-bilezik",
-          label: "22 Ayar Bilezik",
-          category: "gold",
-          price: price22,
-          changePct: baseChange,
-          derived: true
-        },
-        ...parsed
-      ];
+      const gramIdx = parsed.findIndex((item) => item.key === gramAltin.key);
+      const item22 = {
+        key: "22-ayar-bilezik",
+        label: "22 Ayar Bilezik",
+        category: "gold",
+        price: price22,
+        changePct: gramAltin.changePct,
+        derived: true
+      };
+
+      const next = [...parsed];
+      next.splice(gramIdx >= 0 ? gramIdx + 1 : 0, 0, item22);
+      return next;
     }
 
     async function fetchMarket() {
@@ -775,7 +815,7 @@
           if (key === "Update_Date" || !entry || typeof entry !== "object") return;
           const price = parseTRNumber(entry["Satış"] ?? entry["Alış"]);
           if (Number.isNaN(price) || price <= 0) return;
-          const label = entry["Tür"] || formatLabel(key);
+          const label = resolveLabel(key, entry);
           const category = detectCategory(key, label);
           const changePct = parseChange(entry["Değişim"]);
           recordLivePoint(key, price);
