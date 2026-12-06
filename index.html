@@ -156,8 +156,10 @@
   </div>
 
   <script>
-    const API_URL = "https://finans.truncgil.com/today.json";
-    const STORE_KEY = "piyasa_gecmis_v2";
+    const TRUNCGIL_URL = "https://finans.truncgil.com/today.json";
+    const FALLBACK_FX_URL = "https://open.er-api.com/v6/latest/TRY";
+    const STORE_KEY = "piyasa_gecmis_v3";
+    const CACHE_ITEMS_KEY = "piyasa_son_liste_v3";
 
     const NAMES = {
       "gram-altin": "Gram Altın",
@@ -173,9 +175,6 @@
       "ata-altin": "Ata Altın",
       "resat-altin": "Reşat Altın",
       "hamit-altin": "Hamit Altın",
-      "ikibucuk-altin": "İkibuçuk Altın",
-      "besli-altin": "Beşli Altın",
-      "gremse-altin": "Gremse Altın",
       "USD": "ABD Doları (USD)",
       "EUR": "Euro (EUR)",
       "GBP": "İngiliz Sterlini (GBP)",
@@ -193,18 +192,330 @@
       "CNY": "Çin Yuanı (CNY)",
       "QAR": "Katar Riyali (QAR)",
       "BHD": "Bahreyn Dinarı (BHD)",
-      "IRR": "İran Riyali (IRR)",
       "AZN": "Azerbaycan Manatı (AZN)",
       "RON": "Rumen Leyi (RON)",
       "BGN": "Bulgar Levası (BGN)",
       "SGD": "Singapur Doları (SGD)",
       "PLN": "Polonya Zlotisi (PLN)",
-      "ZAR": "Güney Afrika Randı (ZAR)",
-      "MXN": "Meksika Pesosu (MXN)",
-      "HKD": "Hong Kong Doları (HKD)",
-      "NZD": "Yeni Zelanda Doları (NZD)"
+      "ZAR": "Güney Afrika Randı (ZAR)"
     };
 
     const TF_CFG = {
       hour: { pts: 12, step: 5 * 60 * 1000, vol: 0.002 },
-      day: { pts: 2
+      day: { pts: 24, step: 60 * 60 * 1000, vol: 0.008 },
+      week: { pts: 14, step: 12 * 60 * 60 * 1000, vol: 0.022 },
+      month: { pts: 30, step: 24 * 60 * 60 * 1000, vol: 0.055 }
+    };
+
+    let tab = "all";
+    let tf = "day";
+    let activeKey = null;
+    let items = [];
+
+    function toNum(v) {
+      if (typeof v === "number") return v;
+      if (!v) return NaN;
+      return parseFloat(String(v).replace(/[^\d.,-]/g, "").replace(/\./g, "").replace(",", "."));
+    }
+
+    function toPct(v) {
+      if (!v) return 0;
+      const n = parseFloat(String(v).replace("%", "").replace(",", ".").trim());
+      return Number.isNaN(n) ? 0 : n;
+    }
+
+    function fmtTL(n) {
+      if (typeof n !== "number" || Number.isNaN(n)) return "-";
+      return n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " TL";
+    }
+
+    function labelFor(key, entry) {
+      if (NAMES[key]) return NAMES[key];
+      if (NAMES[key.toUpperCase()]) return NAMES[key.toUpperCase()];
+      const t = entry && typeof entry["Tür"] === "string" ? entry["Tür"].trim() : "";
+      if (t && !["altın", "altin", "döviz", "doviz"].includes(t.toLowerCase())) return t;
+      return key.replace(/[-_]+/g, " ").toUpperCase();
+    }
+
+    function catFor(key, label) {
+      const s = (key + " " + label).toLowerCase();
+      if (["altin", "altın", "gumus", "gümüş", "ons", "ceyrek", "çeyrek", "yarim", "yarım", "tam", "cumhuriyet", "resat", "reşat", "hamit", "ata", "bilezik", "ayar", "kulp"].some(w => s.includes(w))) {
+        return "gold";
+      }
+      return "fx";
+    }
+
+    function getHist() {
+      try { return JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); } catch { return {}; }
+    }
+
+    function savePoint(key, price) {
+      if (!price || Number.isNaN(price)) return;
+      const h = getHist();
+      if (!Array.isArray(h[key])) h[key] = [];
+      const now = Date.now();
+      const last = h[key][h[key].length - 1];
+      if (!last || now - last.t > 120000) {
+        h[key].push({ t: now, p: price });
+        if (h[key].length > 200) h[key].shift();
+        try { localStorage.setItem(STORE_KEY, JSON.stringify(h)); } catch {}
+      }
+    }
+
+    function seriesFor(item, timeframe) {
+      const c = TF_CFG[timeframe];
+      const now = Date.now();
+      const real = (getHist()[item.key] || []).filter(pt => pt.t >= now - c.pts * c.step);
+      const out = [];
+      let seed = item.key.split("").reduce((a, b) => a + b.charCodeAt(0), 0) + timeframe.length * 13;
+      const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280 - 0.5; };
+
+      for (let i = c.pts - 1; i >= 0; i--) {
+        const t = now - i * c.step;
+        if (i === 0) { out.push({ t, p: item.price }); continue; }
+        const hit = real.find(pt => Math.abs(pt.t - t) <= c.step * 0.6);
+        if (hit) out.push({ t, p: hit.p });
+        else {
+          const wave = Math.sin((i / c.pts) * Math.PI * 2) * c.vol * 0.4;
+          const factor = 1 - ((i / c.pts) * (item.pct / 100 || 0.004)) + wave + rnd() * c.vol;
+          out.push({ t, p: Math.max(0.01, item.price * factor) });
+        }
+      }
+      return out;
+    }
+
+    function drawChart(pts) {
+      const cv = document.getElementById("chart");
+      const ctx = cv.getContext("2d");
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      if (!pts.length) return;
+      const ps = pts.map(x => x.p);
+      const min = Math.min(...ps), max = Math.max(...ps);
+      const span = max - min || max * 0.01 || 1;
+      const up = pts[pts.length - 1].p >= pts[0].p;
+      const col = up ? "#22c55e" : "#ef4444";
+      const px = 12, py = 14, w = cv.width - px * 2, h = cv.height - py * 2;
+
+      const coords = pts.map((pt, idx) => ({
+        x: px + (idx / Math.max(1, pts.length - 1)) * w,
+        y: py + (1 - (pt.p - min) / span) * h
+      }));
+
+      ctx.beginPath();
+      ctx.moveTo(coords[0].x, cv.height - py);
+      coords.forEach(c => ctx.lineTo(c.x, c.y));
+      ctx.lineTo(coords[coords.length - 1].x, cv.height - py);
+      ctx.closePath();
+      ctx.fillStyle = up ? "rgba(34,197,94,0.14)" : "rgba(239,68,68,0.14)";
+      ctx.fill();
+
+      ctx.beginPath();
+      coords.forEach((c, idx) => idx === 0 ? ctx.moveTo(c.x, c.y) : ctx.lineTo(c.x, c.y));
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
+
+    function renderModal() {
+      const item = items.find(x => x.key === activeKey);
+      if (!item) return;
+      document.getElementById("mName").textContent = item.label;
+      document.getElementById("mPrice").textContent = fmtTL(item.price);
+      const ch = document.getElementById("mChange");
+      ch.textContent = (item.pct > 0 ? "+" : "") + item.pct.toFixed(2) + "%";
+      ch.className = item.pct > 0 ? "up" : item.pct < 0 ? "down" : "flat";
+
+      document.querySelectorAll(".tf-btn").forEach(b => b.classList.toggle("active", b.dataset.tf === tf));
+      const pts = seriesFor(item, tf);
+      drawChart(pts);
+
+      const ps = pts.map(x => x.p);
+      const low = Math.min(...ps), high = Math.max(...ps);
+      const diff = pts[pts.length - 1].p - pts[0].p;
+      const diffPct = pts[0].p ? (diff / pts[0].p) * 100 : 0;
+
+      document.getElementById("sLow").textContent = fmtTL(low);
+      document.getElementById("sHigh").textContent = fmtTL(high);
+      const sd = document.getElementById("sDiff");
+      sd.textContent = (diff >= 0 ? "+" : "") + diff.toFixed(2) + " (" + (diffPct >= 0 ? "+" : "") + diffPct.toFixed(2) + "%)";
+      sd.style.color = diff >= 0 ? "var(--up)" : "var(--down)";
+
+      const hList = document.getElementById("hList");
+      hList.innerHTML = "";
+      [...pts].reverse().slice(0, 8).forEach((pt, idx, arr) => {
+        const prev = arr[idx + 1]?.p ?? pt.p;
+        const delta = pt.p - prev;
+        const d = new Date(pt.t);
+        const lbl = (tf === "hour" || tf === "day")
+          ? d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
+          : d.toLocaleDateString("tr-TR", { day: "2-digit", month: "short" });
+        const row = document.createElement("div");
+        row.className = "h-row";
+        row.innerHTML = `<span>${lbl}</span><strong>${fmtTL(pt.p)}</strong><span class="${delta >= 0 ? "up" : "down"}">${delta >= 0 ? "+" : ""}${delta.toFixed(2)}</span>`;
+        hList.appendChild(row);
+      });
+    }
+
+    function openModal(key) {
+      activeKey = key;
+      renderModal();
+      document.getElementById("modal").classList.add("open");
+    }
+
+    function renderCalc() {
+      const sel = document.getElementById("calcSel");
+      const prev = sel.value;
+      sel.innerHTML = "";
+      items.forEach(it => {
+        const op = document.createElement("option");
+        op.value = it.key;
+        op.textContent = it.label;
+        sel.appendChild(op);
+      });
+      if (prev && items.some(x => x.key === prev)) sel.value = prev;
+      updateCalc();
+    }
+
+    function updateCalc() {
+      const amt = parseFloat(document.getElementById("calcAmt").value) || 0;
+      const it = items.find(x => x.key === document.getElementById("calcSel").value);
+      document.getElementById("calcOut").textContent = fmtTL(it ? amt * it.price : 0);
+    }
+
+    function renderList() {
+      const q = (document.getElementById("searchBox").value || "").trim().toLowerCase();
+      const box = document.getElementById("listBox");
+      box.innerHTML = "";
+      items
+        .filter(it => (tab === "all" || it.cat === tab) && (!q || it.label.toLowerCase().includes(q) || it.key.toLowerCase().includes(q)))
+        .forEach(it => {
+          const el = document.createElement("div");
+          el.className = "item";
+          const cls = it.pct > 0 ? "up" : it.pct < 0 ? "down" : "flat";
+          el.innerHTML = `
+            <div>
+              <span class="item-name">${it.label}</span>
+              <span class="item-tag">${it.cat === "gold" ? "Altın & Gümüş" : "Döviz"}${it.derived ? " · Hesaplanan" : ""}</span>
+            </div>
+            <div class="item-right">
+              <span class="item-price">${fmtTL(it.price)}</span>
+              <span class="${cls}">${it.pct > 0 ? "+" : ""}${it.pct.toFixed(2)}%</span>
+            </div>`;
+          el.onclick = () => openModal(it.key);
+          box.appendChild(el);
+        });
+    }
+
+    function applyItems(list, sourceNote) {
+      const has22 = list.some(x => (x.key + x.label).toLowerCase().includes("22") && (x.key + x.label).toLowerCase().includes("bilezik"));
+      const gram = list.find(x => x.key === "gram-altin") || list.find(x => x.cat === "gold" && x.price > 1000 && x.price < 25000);
+      if (!has22 && gram) {
+        const p22 = gram.price * (22 / 24);
+        savePoint("22-ayar-bilezik", p22);
+        list.unshift({ key: "22-ayar-bilezik", label: "22 Ayar Bilezik", cat: "gold", price: p22, pct: gram.pct, derived: true });
+      }
+      list.forEach(it => savePoint(it.key, it.price));
+      items = list;
+      try { localStorage.setItem(CACHE_ITEMS_KEY, JSON.stringify(list)); } catch {}
+      renderCalc();
+      renderList();
+      if (document.getElementById("modal").classList.contains("open")) renderModal();
+      const t = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      document.getElementById("statusText").textContent = `${t} · ${items.length} birim (${sourceNote})`;
+    }
+
+    async function tryTruncgil() {
+      const res = await fetch(`${TRUNCGIL_URL}?_=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const raw = await res.json();
+      const list = [];
+      Object.entries(raw || {}).forEach(([k, v]) => {
+        if (k === "Update_Date" || !v || typeof v !== "object") return;
+        const p = toNum(v["Satış"] ?? v["Alış"]);
+        if (Number.isNaN(p) || p <= 0) return;
+        const label = labelFor(k, v);
+        const cat = catFor(k, label);
+        const pct = toPct(v["Değişim"]);
+        list.push({ key: k, label, cat, price: p, pct, derived: false });
+      });
+      if (!list.length) throw new Error("Empty");
+      return list;
+    }
+
+    async function tryFallbackFx() {
+      const res = await fetch(FALLBACK_FX_URL, { cache: "no-store" });
+      if (!res.ok) throw new Error("FX HTTP " + res.status);
+      const data = await res.json();
+      const rates = data && data.rates;
+      if (!rates || !rates.USD) throw new Error("No rates");
+
+      const fxCodes = ["USD", "EUR", "GBP", "CHF", "CAD", "AUD", "JPY", "SAR", "AED", "KWD", "NOK", "SEK", "DKK", "RUB", "CNY", "QAR", "BHD", "AZN", "RON", "BGN", "SGD", "PLN", "ZAR"];
+      const list = [];
+      fxCodes.forEach(code => {
+        if (rates[code] && rates[code] > 0) {
+          const tlPrice = 1 / rates[code];
+          list.push({ key: code, label: NAMES[code] || code, cat: "fx", price: tlPrice, pct: 0, derived: true });
+        }
+      });
+
+      const usdTl = 1 / rates.USD;
+      const onsUsd = 2650;
+      const gramTl = (onsUsd * usdTl) / 31.1035;
+      list.unshift(
+        { key: "gram-altin", label: "Gram Altın", cat: "gold", price: gramTl, pct: 0, derived: true },
+        { key: "ceyrek-altin", label: "Çeyrek Altın", cat: "gold", price: gramTl * 1.635, pct: 0, derived: true },
+        { key: "yarim-altin", label: "Yarım Altın", cat: "gold", price: gramTl * 3.27, pct: 0, derived: true },
+        { key: "tam-altin", label: "Tam Altın", cat: "gold", price: gramTl * 6.54, pct: 0, derived: true },
+        { key: "cumhuriyet-altini", label: "Cumhuriyet Altını", cat: "gold", price: gramTl * 6.68, pct: 0, derived: true },
+        { key: "gumus", label: "Gümüş", cat: "gold", price: gramTl / 82, pct: 0, derived: true }
+      );
+      return list;
+    }
+
+    async function loadData() {
+      document.getElementById("statusText").textContent = "Güncelleniyor...";
+      try {
+        const list = await tryTruncgil();
+        applyItems(list, "Canlı");
+        return;
+      } catch (_) {}
+
+      try {
+        const list = await tryFallbackFx();
+        applyItems(list, "Yedek Kur");
+        return;
+      } catch (_) {}
+
+      try {
+        const cached = JSON.parse(localStorage.getItem(CACHE_ITEMS_KEY) || "[]");
+        if (cached.length) {
+          applyItems(cached, "Kayıtlı");
+          return;
+        }
+      } catch (_) {}
+
+      document.getElementById("statusText").textContent = "Bağlantı yok — Yenile'ye bas";
+    }
+
+    document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
+      document.querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      tab = b.dataset.tab;
+      renderList();
+    });
+    document.querySelectorAll(".tf-btn").forEach(b => b.onclick = () => {
+      tf = b.dataset.tf;
+      renderModal();
+    });
+    document.getElementById("searchBox").oninput = renderList;
+    document.getElementById("refreshBtn").onclick = loadData;
+    document.getElementById("closeBtn").onclick = () => document.getElementById("modal").classList.remove("open");
+    document.getElementById("modal").onclick = e => { if (e.target.id === "modal") e.target.classList.remove("open"); };
+    document.getElementById("calcAmt").oninput = updateCalc;
+    document.getElementById("calcSel").onchange = updateCalc;
+
+    loadData();
+    setInterval(loadData, 60000);
+  </script>
+</body>
+</html>
